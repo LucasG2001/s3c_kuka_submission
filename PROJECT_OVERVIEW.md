@@ -67,12 +67,12 @@ The cell turns the CAD of an assembly into a finished assembly in four stages (F
 
 The demo plan `plumbers_block_new_3` has **43 entries**: 22 arm paths and 21 gripper commands. The arm paths hold 6,010 waypoints, about 200 s of motion at the nominal 30 fps; `--time-scale 2.5` stretches this to about 8 minutes. The five parts are 0 pipe, 1 screw A, 2 base, 3 top and 4 screw B. A run goes through these phases:
 
-1. **Start-up.** The executor finds the plan directory, loads `motion.pkl` and waits for the controller's action server. With `--gripper` it also waits for both grippers' services, then calibrates and opens both grippers. It skips the plan's own `init` gripper entries, because homing has just put the grippers in a known state.
+1. **Start-up.** The executor finds the plan directory, loads `motion.pkl` and waits for the controller's action server. With `--gripper` it also waits for both grippers' services and opens both grippers. It does **not** calibrate them: if a gripper has lost its calibration, for example after a power cycle, call `~/calibrate` by hand first. It skips the plan's own `init` gripper entries, because the grippers have just been put in a known state.
 2. **Start pose (entries 0–1).** Both arms move to the shared start configuration. The first goal starts from wherever the arms are standing, so jog them close to this pose before you start (tutorial §6.4).
 3. **Holder takes the base (entries 4–7).** The left arm opens, moves to the fixture, grasps part 2 (base) and carries it to the assembly pose. It holds it there while the right arm works.
 4. **Mover inserts the parts (entries 8–38).** The right arm handles part 3 (top), part 1 (screw A), part 0 (pipe) and part 4 (screw B), in that order. For each part it widens the jaws, moves to the part's pickup in the fixture (`switch`), closes on it, carries it over (`transport`), inserts it (`assembly`), lets go and moves away. Before part 4, the left arm re-grips the sub-assembly (entries 29–31).
 5. **Release and park (entries 39–42).** The left arm lets go of the finished assembly and moves away, and both grippers close to their park position.
-6. **End.** The executor opens both grippers so that no part is left clamped, and exits. If you press Ctrl-C, or anything fails at any point, it calls `~/stop` on both grippers instead, which also drops a part that is being held.
+6. **End.** The executor opens both grippers so that no part is left clamped, and exits. If you press Ctrl-C, or anything fails at any point, it calls `~/stop` on both grippers instead, which also drops a part that is being held. In every logged run that got this far, the run ended one step earlier: the final park close of a gripper failed and the executor aborted (see Known problems, Grippers).
 
 The insertions are the four `assembly` entries: short, mostly straight moves of the right arm, for example 30 waypoints (1 s) for the top. During these moves the cabinet impedance takes up the contact. The top insertion (entry 12) was made a few millimetres deeper after planning, using the press-down scripts that are kept in the plan directory (§3.1, step 8).
 
@@ -254,7 +254,7 @@ The executor is a Python (rclpy) node in the package `lbr_dual_arm_pdz_bringup`.
 2. Find the plan, taking the first of: a plan directory given as an argument, then `--plan NAME` from `config/plan_selection.yaml`, then that file's `active_plan`, then a built-in default. Print `PLAN = … / log_dir = …`. Always check this banner.
 3. Load the yield settings: code defaults, overridden by the installed `fri_cartesian_impedance_yielding.yaml`, overridden by the command line. Print a `YIELD:` line with the values in use.
 4. Load `motion.pkl` and subscribe to `/lbr_dual_arm/joint_states`. Wait up to 20 s for the `follow_joint_trajectory` action server, then read the controller's held setpoint so that the first goal starts from it. If that setpoint is far from the measured pose, refuse to use it (stale-setpoint guard).
-5. With `--gripper`: check that all four services exist on `/left` and `/right`, then call `~/calibrate` and `~/open` on both grippers.
+5. With `--gripper`: check that all four services exist on `/left` and `/right`, then call `~/open` on both grippers. `~/calibrate` is not called. If a gripper has lost its calibration, run `ros2 service call /left/gripper_controller/calibrate std_srvs/srv/Trigger` (and the same for `/right`) before starting.
 6. With `--yield`: wait for `robot_description`, build the two arm chains for PyKDL and subscribe to `dynamic_joint_states`.
 
 **Main loop.** The executor goes through the entries of `motion.pkl` in order and blocks on each one:
@@ -288,7 +288,7 @@ The executor is a Python (rclpy) node in the package `lbr_dual_arm_pdz_bringup`.
 
 | **#** | **Name (under `/lbr_dual_arm` unless shown)** | **Type** | **Purpose** |
 |---|---|---|---|
-| ① | `/left\|right/gripper_controller/calibrate`, `/open`, `/close`, `/stop` | `std_srvs/Trigger` services | Homing at start-up, full open, park close, and dropping the grip on abort. |
+| ① | `/left\|right/gripper_controller/calibrate`, `/open`, `/close`, `/stop` | `std_srvs/Trigger` services | Opening both grippers at start-up, full open, park close, and dropping the grip on abort. `~/calibrate` is only called by hand. |
 | ② | `/left\|right/gripper_controller/position_command` | `std_msgs/Float64` topic, 0 = open … 1 = closed | Pre-grasp widening, closing for a grasp (stalling on the part gives `holding`), releasing. |
 | ③ | `/left\|right/gripper_controller/state` | `std_msgs/String`: stopped, opening, closing, holding | Tells the executor when a gripper move is finished. |
 | ④ | `joint_trajectory_controller/follow_joint_trajectory` | `control_msgs/FollowJointTrajectory` action | One goal per arm entry. With `--yield`, insertion phases are streamed on `joint_trajectory_controller/joint_trajectory` instead. |

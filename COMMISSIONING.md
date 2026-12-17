@@ -49,11 +49,12 @@ The end-to-end flowchart and the runtime control chain are in the project overvi
 |---|---|---|---|
 | 11 | Executor exits at start: `/{left,right}/gripper_controller/<svc> not available` | Gripper launch not running, or this shell lacks the gripper DDS settings. Source `setup_gripper_env.sh` in every terminal and start `dual_grippers.launch.py`. | MITIG |
 | 12 | `Device or resource busy: /dev/serial/by-id/usb-1a86_…` | Two gripper nodes are using one adapter. Run only one gripper launch; check with `ros2 node list`. | MITIG |
-| 13 | `run ~/calibrate first` / `did not settle within 30s` | The node restarted without a multi-turn zero. With `--gripper` the executor homes at start; pass `*_initial_endpoint:=open` only if the gripper really is open. | MITIG |
+| 13 | `run ~/calibrate first` / `did not settle within 30s` | The node restarted without a multi-turn zero. The executor only opens the grippers at start-up; it does not calibrate them. Call `~/calibrate` on that gripper by hand (`ros2 service call /left/gripper_controller/calibrate std_srvs/srv/Trigger`), and pass `*_initial_endpoint:=open` only if the gripper really is open. | MITIG |
 | 14 | A grasp ends in `stopped` instead of `holding` | Missed part or gripper fault. **The executor does not check grasps** and carries on with an empty gripper. Watch every grasp and stop the robot if one is missed. | OPEN |
 | 15 | The holder's re-grip drags the assembly; a part is nudged when the jaws widen before a grasp | A problem in the plan: the holder's `open` only cracks the jaws by a few mm. Needs a fix in the planner. | OPEN |
 | 16 | `servo communication error`, `servo protection`, `serial reconnect n/N`, `premature stall` | USB-serial problem or overload. Retries are built in. Check the adapters (left `…5B3D047592`, right `…5B3D044069`): swapping the cables swaps the roles and the calibrations. | MITIG |
 | 17 | A part falls when the run is aborted | Ctrl-C or any error calls `~/stop` on both grippers. Intended behaviour: keep the area under the carry path clear. | DESIGN |
+| new | Every run that completes the plan ends with `run aborted (RuntimeError)`. The left gripper logs `closing: premature stall … closing failed: unconfirmed stall`. | One of the last two plan steps, a gripper's park close (`~/close`), stalls before the closed end stop, the service reports failure, and the executor aborts. This comes after all assembly motion, so the part is not affected. Seen in all 27 complete runs of 15 and 28 September (left gripper 25 times, right twice); the cause is not yet found. Until it is fixed, a run that ends here counts as complete. | OPEN |
 
 **Executor motion and cabinet protective stops**
 
@@ -71,7 +72,7 @@ The end-to-end flowchart and the runtime control chain are in the project overvi
 
 | **#** | **Symptom** | **Cause, and what to do** | **Status** |
 |---|---|---|---|
-| new | `--yield` is accepted, but no phase ever yields | Yielding acts only on phases whose description contains `insert`. This plan names its insertions `assembly`. Add `--yield-token assembly`; that combination has not yet been run on the rig (see #49). | OPEN |
+| new | `--yield` is accepted, but no phase ever yields | Yielding acts only on phases whose description contains `insert`. This plan names its insertions `assembly`. The logs of the 22 runs on 28 September, all with `--yield`, confirm it: every insertion ran as a normal goal. Add `--yield-token assembly`; that combination has not yet been run on the rig (see #49). | OPEN |
 | new | Yielding is softer than documented (750 N/m, 3 N instead of 1,000 N/m, 4 N) | The installed `fri_cartesian_impedance_yielding.yaml` is loaded automatically and overrides the code defaults. Check the `YIELD:` line printed at start, or pass `--yield-stiffness` and `--yield-force-threshold`. | MITIG |
 | 43 | `ImportError: --yield requires PyKDL and kdl_parser_py` | The executor now falls back to its bundled URDF parser; `python3-pykdl` is still required. | FIXED |
 | 44 | `robot_description not received within N s`, or `KDL chain … has N joints; expected 7` | Bring-up not running, or wrong chain names. Check the bring-up, and the `kinematics.chains` entry in the yield YAML. | MITIG |
@@ -79,7 +80,7 @@ The end-to-end flowchart and the runtime control chain are in the project overvi
 | 46 | The arm gives way in the wrong direction | Force sign convention. Flip `force_sign` in the YAML. | MITIG |
 | 47 | `yielding suppressed: Jacobian sigma_min=… < guard` | Near a singularity; the offset fades out smoothly. Expected. | DESIGN |
 | 48 | `RuntimeError: yielding stream divergence … > 10 deg` | Contact or jam during an insertion. Stops by design; check the insertion. | DESIGN |
-| 49 | Little experience with `--yield` on the rig | The logged runs did not use it. First run arm-only at `--time-scale 2.5` with a small `--yield-max-offset-mm`. | OPEN |
+| 49 | Little experience with `--yield` on the rig | The runs of 28 September used `--yield`, but because of the token mismatch it never acted, so yielding is still untested on the rig. First run arm-only at `--time-scale 2.5` with a small `--yield-max-offset-mm`. | OPEN |
 
 **Choosing the plan, environment and build**
 
@@ -420,7 +421,7 @@ For completeness, these control measures are described in the delivered document
 
 **What exists:** a measurement study of the force/torque signal is delivered in `force data/` (amplitude spectral density, Allan deviation, per-bag noise profile, with the extraction and analysis scripts). Its finding is that all force data is the **FRI model-based estimate**, not a physical F/T sensor, with small noise but a pose- and payload-dependent offset of 0.1–1 N, and about 4–5 N on `fz` at rest. This characterises a *sensor*; it is not a validation of the cell.
 
-**What the record actually shows:** the last logged real-robot runs are from **2026-09-15**, and all three ended part-way through the plan — the cause was that no good plan existed for the relocated fixture, not a one-off disturbance. No runs have been logged since. **There is therefore no evidence of a repeated, successful execution of the use case.**
+**What the record actually shows:** the executor's own logs (`~/.ros/log`) contain 43 open-loop runs of `plumbers_block_new_3`, all with `--gripper`, `--time-scale 1.0` and `--divergence-tol-deg 10`: 21 on 2026-09-15 (without `--yield`) and 22 on 2026-09-28 (with `--yield`, which did not act; see §4.3). 27 of them executed all 22 arm motions. All 27 then ended with an abort at one of the two final gripper park closes (the left gripper 25 times, the right twice), after all assembly motion. The other 16 stopped earlier; their cause is not in the log files, because the executor prints exceptions only to the terminal. Separately, the three fixture-relocation runs (flow B) on the morning of 2026-09-15 ended part-way because no good plan existed for the relocated fixture. The logs do not record whether the parts were actually assembled, so this shows that the motion sequence repeats, not a validated success rate.
 
 **`[TO BE PROVIDED]`** — a validation test report containing:
 
@@ -440,7 +441,7 @@ Ordered by what blocks acceptance first.
 |---|---|---|---|
 | 1 | Validation test report: repeated runs with performance and error measures | 7 | **`[TO BE PROVIDED]`** |
 | 2 | Risk assessment and safety documents, incl. safety configuration record and CE/DoC decision | 7 | **`[TO BE PROVIDED]`** |
-| 3 | Close the remaining archive gaps so the software is reproducible | 6 | **`[TO BE PROVIDED]`** |
+| 3 | Close the remaining archive gaps so the software is reproducible (details in §8.1) | 6 | **`[TO BE PROVIDED]`** |
 | 4 | Sunrise application, safety configuration and smartPad procedures | 6 | **`[TO BE PROVIDED]`** |
 | 5 | Electrical, E-stop and safety I/O diagrams | 5 | **`[TO BE PROVIDED]`** |
 | 6 | Transport, installation and re-commissioning instructions | 4 | **`[TO BE PROVIDED]`** |
@@ -449,3 +450,40 @@ Ordered by what blocks acceptance first.
 | 9 | Written adaptation procedure for a new workpiece, with acceptance criteria | 4 | **`[TO BE PROVIDED]`** |
 | 10 | Network diagram, IP plan and real-time provisions | 5 | **`[TO BE PROVIDED]`** |
 | 11 | Decide whether the simulation environment is in scope | 6 | **`[TO BE PROVIDED]`** |
+
+### 8.1 Open points in the software repositories
+
+**`lbr_fri_ros2_stack`.** Upstream is `github.com/lbr-stack/lbr_fri_ros2_stack`, branch `humble`: the open-source ROS 2 driver for KUKA LBR arms over FRI. The rig's copy is upstream `humble` at `52f816b` (2026-06-13, still upstream's latest) plus 5 local commits from 2026-08-27 to 2026-09-15. They are not pushed anywhere: `origin` is upstream itself and there is no fork.
+
+- `ff4bad9` and `1566cc9` turn `lbr_description` and `lbr_demos/lbr_dual_arm` into submodules that point at `LucasG2001/lbr_description_pdz` and `LucasG2001/lbr_dual_arm_pdz`.
+- `216f923` and `2b3aa1e` are earlier dual-arm bring-up and executor work, since moved into the `lbr_dual_arm` submodule.
+- `c9a7c8e` ("demo") holds the only changes to upstream C++ code. `lbr_ros2_control/src/system_interface.cpp` accepts sensor names that start with the robot name, and the state broadcaster reads `<robot>_auxiliary_sensor`; one line changes in the admittance controller. This is needed because two arms in one controller manager would otherwise both export `auxiliary_sensor` and `estimated_ft_sensor`.
+- Both submodule pointers have local changes.
+
+To do: fork the stack, push the 5 commits to the fork, and point the workspace at it.
+
+**`lbr_description`.** Upstream is not a separate repository but the `lbr_description/` folder of `lbr_fri_ros2_stack`. The rig uses `LucasG2001/lbr_description_pdz`, a single commit (2026-08-27) that copies upstream and changes three files:
+
+- `gazebo/lbr_gazebo.xacro` and `urdf/iiwa7/iiwa7_description.xacro` let the dual-arm model load a single Gazebo control plugin. This only matters in Gazebo.
+- `ros2_control/lbr_system_interface.xacro` adds a Gazebo option for position or effort commands (committed), and renames the sensors to `${robot_name}_auxiliary_sensor` and `${robot_name}_estimated_ft_sensor` (**uncommitted**).
+
+The uncommitted rename is the only change the real-rig demo depends on. It goes together with the C++ change in `c9a7c8e`, and `--yield` reads exactly these names (`lbr_one_estimated_ft_sensor`). A fresh clone has neither change, so the two arms' sensors clash and `--yield` gets no force. To do: commit and push the rename to `lbr_description_pdz`, together with the stack fork.
+
+**`pdz_gripper_description`** (URDF and meshes of the PDZ gripper with its D405 camera mount).
+
+- It has no repository of its own. The outer repository of the whole workspace (`LucasG2001/serl_franka_ros2_controllers`) stores it as a symlink to `/home/pdzuser/Fabrica/assets/pdz_gripper_description`. On disk it is now a real folder, so git sees the symlink as deleted and the real files as untracked.
+- The version on GitHub does not contain it at all. The local outer repository has diverged from GitHub (8 commits ahead, 5 behind) and has 3,636 changed paths, mostly in `build/` and `install/`.
+- The copy the symlink used to point to (`~/Fabrica`, repository `LucasG2001/Fabrica_pdz`) differs in 17 files, including every collision and visual mesh, the URDF macro and `package.xml`. No published version matches what the rig uses.
+- It needs `ros-humble-realsense2-description` for the D405 model.
+
+To do: give the package its own repository (or move it into `lbr_dual_arm_pdz`), commit the rig's copy, and remove the symlink and the outdated copy in `~/Fabrica`.
+
+**`servo_gripper`** (`~/gripper`, from `github.com/chriswe12/gripper`, branch `new_gripper`, last commit 2026-08-26; a third-party repository).
+
+- The demo depends on uncommitted work: 6 modified files (`open_close_node.py`, both launch files, `gripper.yaml`, two READMEs) and 3 new ones. The grasp-and-hold behaviour (the `holding` state) that the executor relies on exists only in the uncommitted code, so a clean clone would not hold parts.
+- The defaults changed: the torque limits dropped from 500 to 200 (open and close from 250, calibration from 100), the minimum position speed rose from 100 to 200, and there are new `hold_speed` (50) and `hold_torque_limit` (200) settings. The parameters now apply to both `/left` and `/right`.
+- Every complete run ends in an abort at the final park close of a gripper (Known problems, Grippers).
+- The executor no longer calibrates the grippers at start-up. After a power cycle, `~/calibrate` must be called by hand.
+- `~/franka_ros2_ws/install/` holds an old `servo_gripper` build (2026-08-26) whose source is gone. With the documented sourcing order (gripper environment first, then the workspace) the correct `~/gripper` build is used; the reverse order would load the old one. An unused package, `servo_gripper_julien`, also sits in `franka_ros2_ws/src`.
+
+To do: fork the repository or open a pull request, commit the local changes, fix the park-close failure, and delete the old build from `install/`.

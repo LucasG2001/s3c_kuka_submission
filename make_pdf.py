@@ -1,4 +1,6 @@
-"""Render TUTORIAL_OPEN_LOOP.md to TUTORIAL_OPEN_LOOP.pdf.
+"""Render PROJECT_OVERVIEW.md, TUTORIAL_OPEN_LOOP.md and COMMISSIONING.md to TUTORIAL_OPEN_LOOP.pdf.
+
+Regenerate the markdown from the Word master first: python3 docx_to_md.py.
 
 Markdown -> self-contained HTML -> headless Chrome -> A4 PDF, which is the same
 pipeline the original PDF came from (its metadata reads Creator: Chromium).
@@ -9,6 +11,7 @@ inline bold/code/link forms) is handled here directly.
 """
 
 import html
+import pathlib
 import os
 import re
 import subprocess
@@ -26,6 +29,9 @@ CHROME_CANDIDATES = [
     os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
 ]
 
 CSS = """
@@ -71,7 +77,8 @@ ul, ol { margin: .5em 0; padding-left: 1.6em; }
 li { margin: .22em 0; }
 hr { border: 0; border-top: 1px solid #d5dbe3; margin: 1.4em 0; }
 .figure { text-align: center; margin: 1em 0; break-inside: avoid; }
-.figure img { max-width: 100%; height: auto; }
+.figure img { max-width: 100%; max-height: 23cm; height: auto; }
+.caption { font-size: 9pt; color: #1F3A5F; font-style: italic; text-align: center; margin-top: -4px; }
 .docbreak { break-before: page; }
 mark { background: #ffe680; color: inherit; padding: 0 .15em; border-radius: 2px; }
 code mark, mark code { background: #ffe680; }
@@ -114,6 +121,8 @@ def inline(text):
         lambda m: f"<code>{html.escape(spans[int(m.group(1))], quote=False)}</code>",
         text,
     )
+    # Line breaks written by docx_to_md.py inside table cells.
+    text = text.replace("&lt;br&gt;", "<br>")
     # Make open-item placeholders stand out, as they do in the Word file.
     for marker in ("[FILL IN]", "[TO BE PROVIDED]"):
         text = text.replace(marker, f'<mark>{marker}</mark>')
@@ -203,6 +212,19 @@ def convert(md, fig_stem=None):
 
         if not stripped:
             i += 1
+        elif re.match(r"^!\[[^\]]*\]\([^)]+\)$", stripped):
+            # ![alt](figures/x.png), optionally followed by an italic "*Figure N: ...*" line
+            src = re.match(r"^!\[[^\]]*\]\(([^)]+)\)$", stripped).group(1)
+            url = pathlib.Path(os.path.abspath(src)).as_uri()
+            i += 1
+            j = i
+            while j < n and not lines[j].strip():
+                j += 1
+            cap = re.match(r"^\*(Figure \d+:.*)\*$", lines[j].strip()) if j < n else None
+            out.append(f'<p class="figure"><img src="{url}" alt="figure"></p>')
+            if cap:
+                out.append(f'<p class="caption">{inline(cap.group(1))}</p>')
+                i = j + 1
         elif stripped.startswith("```"):
             is_mermaid = stripped.startswith("```mermaid")
             i += 1
@@ -249,11 +271,14 @@ def convert(md, fig_stem=None):
             while i < n and re.match(r"^\s*(\d+\.|[-*+])\s+", lines[i]):
                 m = re.match(r"^(\s*)(\d+\.|[-*+])\s+(.*)$", lines[i])
                 indent, marker, text = m.group(1), m.group(2), m.group(3)
+                prev_raw = lines[i]
                 i += 1
-                # continuation lines of the same bullet
+                # continuation lines of the same bullet; a markdown hard break (line
+                # ending in two spaces) is kept as a line break
                 while (i < n and not starts_block(lines[i])
                        and len(lines[i]) - len(lines[i].lstrip()) > len(indent)):
-                    text += " " + lines[i].strip()
+                    text = text.rstrip() + ("<br>" if prev_raw.endswith("  ") else " ") + lines[i].strip()
+                    prev_raw = lines[i]
                     i += 1
                 items.append((len(indent) // 2, marker[0].isdigit(), text))
             out.append(render_list(items))
@@ -322,7 +347,7 @@ def main():
         "--virtual-time-budget=10000",
         f"--user-data-dir={profile}",
         f"--print-to-pdf={out_path}",
-        "file:///" + html_path.replace("\\", "/"),
+        pathlib.Path(html_path).as_uri(),
     ]
     # Discard Chrome's output rather than capture it: its renderer children
     # inherit the pipe and keep it open after the parent exits, which makes a

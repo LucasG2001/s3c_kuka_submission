@@ -521,7 +521,7 @@ Sources:
 - the Desktop handoffs;
 - the 293 run logs in `$FIX/relocation_runs/` (2026-09-07 → 2026-09-15).
 
-**No real-robot runs have been logged since 2026-09-15.**
+**Last logged real-robot runs:** flow B (relocation) on 2026-09-15; flow A (open loop) on 2026-09-28. The executor logs in `~/.ros/log` hold 43 open-loop runs (21 on 2026-09-15, 22 on 2026-09-28); 27 executed all arm motions and then aborted at a final gripper park close (see the gripper table below).
 **Status:** **OPEN** = not fixed · **FIXED** = fix applied and seen working on the rig · **FIXED\*** = fix coded but not yet confirmed on the rig · **MITIG** = operational workaround only · **DESIGN** = intended behaviour.
 **Flow:** A = open-loop, B = relocation.
 
@@ -572,11 +572,12 @@ the relocated fixture.**
 |---|---|---|---|---|---|
 | 11 | `/{left,right}/gripper_controller/<svc> not available` (executor exits at startup) | Gripper node not running, or this shell lacks the gripper DDS env | `source ~/gripper/ros2/servo_gripper/setup_gripper_env.sh` in **every** shell; start `dual_grippers.launch.py` | MITIG | A, B |
 | 12 | `OSError: [Errno 16] Device or resource busy: '/dev/serial/by-id/usb-1a86_…'`, or `ERR gripper node did not start` | Two gripper nodes are fighting over one serial adapter (for example terminal D and a node started by a script) | Run only one gripper node. Check with `ros2 node list`; kill stray `open_close_node` processes. | MITIG | A, B |
-| 13 | `position command rejected: run ~/calibrate first` / `home with ~/open first`, or `did not settle within 30s` | The node was restarted and has no multi-turn zero | The executor homes at startup when `--gripper` is given. When starting by hand, pass `*_initial_endpoint:=open` only if the gripper really is open. | MITIG | A, B |
+| 13 | `position command rejected: run ~/calibrate first` / `home with ~/open first`, or `did not settle within 30s` | The node was restarted and has no multi-turn zero | The executor only opens the grippers at startup; it does **not** call `~/calibrate`. Call it by hand (`ros2 service call /left/gripper_controller/calibrate std_srvs/srv/Trigger`, same for `/right`). When starting by hand, pass `*_initial_endpoint:=open` only if the gripper really is open. | MITIG | A, B |
 | 14 | `close … settled: state='stopped'` instead of `'holding'` (empty grasp) | Missed part or gripper hardware fault | **The executor doesn't check the grasp.** It carries on with an empty gripper. Watch every grasp and E-stop if one is missed. | **OPEN** | A, B |
 | 15 | Holder re-grip drags the assembly; a part is nudged during a pre-shape `open` with ratio < 0.98 | Plan-side: the holder `open` only cracks the jaws by a few mm, and `open_ratio` 0.3 is about 70 % closed | Fixed only for the old fixture. Needs a fix in the Fabrica planner. | **OPEN** | A, B |
 | 16 | `servo communication error`, `servo protection 0x..; reset retry`, `serial reconnect n/N`, `premature stall` | USB or serial problem, or overload | Retries are built in. Check the adapters (left `…5B3D047592`, right `…5B3D044069`): **swapping the cables swaps the roles and the calibrations.** | MITIG | A, B |
 | 17 | Part falls when the run is aborted | On any exception or Ctrl-C the executor calls `~/stop` on both grippers, which drops the holding torque | Expected. Keep the area under the carry path clear. | DESIGN | A, B |
+| 17b | Every run that completes the plan ends with `run aborted (RuntimeError)`; the gripper logs `closing failed: unconfirmed stall` | A final park close (`~/close`) stalls before the end stop and the executor aborts. Happens after all assembly motion (all 27 complete runs of 15 and 28 Sept). | Treat a run that ends here as complete; cause not yet found. | **OPEN** | A |
 
 ### 7.4 Fixture scan and lock-on (flow B)
 
@@ -628,7 +629,7 @@ the relocated fixture.**
 | 46 | Arm yields the wrong way | `force_sign` convention | Flip `force_sign` in the YAML | MITIG |
 | 47 | `yielding suppressed: Jacobian sigma_min=… < guard` | Near a singularity | The offset decays smoothly; this is expected | DESIGN |
 | 48 | `RuntimeError: yielding stream divergence: <joint> commanded-measured X deg > 10 deg` | Contact or jam during an insert phase | Aborts by design. Check the insertion. | DESIGN |
-| 49 | Little real-rig experience | The logged September runs did not use `--yield` (one attempt crashed on #43) | First run: arm-only, `--time-scale 2.5`, conservative `--yield-max-offset-mm`. Yielding only acts on phases whose description contains `insert`. | **OPEN** (qualification) |
+| 49 | Little real-rig experience | The 2026-09-28 runs used `--yield`, but it never acted: this plan names its insertions `assembly`, not `insert` (one earlier attempt crashed on #43) | First run: arm-only, `--time-scale 2.5`, conservative `--yield-max-offset-mm`. Yielding only acts on phases whose description contains `insert`. | **OPEN** (qualification) |
 
 ### 7.8 Environment, build and selecting the plan
 

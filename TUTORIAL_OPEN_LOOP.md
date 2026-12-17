@@ -209,6 +209,12 @@ Useful flags:
 | `--yield-stiffness` / `--yield-force-threshold` / `--yield-max-offset-mm` | `750 / 3 / 10` | Force-yielding tuning (only with --yield). The defaults come from the installed fri_cartesian_impedance_yielding.yaml; the code defaults are 1000 / 4 / 10. |
 | `--yield-token STR` | `insert` | Only phases whose description contains STR yield. This plan names its insertions 'assembly', so --yield needs --yield-token assembly to have any effect. |
 
+**What `--time-scale` does.** It slows the whole plan down by a factor K. The executor first stretches each segment until no joint needs more than 30 % of its velocity limit and 7.5 rad/s² of peak acceleration, then multiplies every duration by K. K = 1.0 plays the plan at the planner's speed, about 200 s of arm motion for this plan. Larger values give the operator more time to react and reduce how far the soft right arm lags behind while it carries a part. Values below 1 cannot push the motion past those limits.
+
+**What `--divergence-tol-deg` does.** It is the largest allowed difference between the commanded and the measured position on any joint. The executor gives it to the trajectory controller as the path and goal tolerance of every goal. A larger gap during a move aborts the goal (`PATH_TOLERANCE_VIOLATED`), and the executor stops the plan. It also separates normal compliance from failure at the end of a move: a missed goal tolerance below D is accepted, above D it stops the run. It catches a blocked or colliding arm. It cannot catch a cabinet protective stop, because the measured position freezes together with the arm (Known problems #37).
+
+**What the demo used.** All logged demo runs (15 and 28 September 2026) used the defaults. `--time-scale` was 1.0: the flag was not passed, and the first 310-waypoint transport took 10.4 s (310/30 s) in every run. `--divergence-tol-deg` was 10°: it was not passed either, and no run was stopped by it. `--time-scale 2.5` was used only in one test run on 10 September. The 2.5 recommended above is for the first runs on a new set-up.
+
 ## 7. Shutdown
 
 1. If the executor is still running, press Ctrl-C. It stops the grippers, which **drops the part** if one is held.
