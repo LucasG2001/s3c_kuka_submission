@@ -1,0 +1,81 @@
+// End-to-end pipeline: CAD -> offline plan -> plan directory -> ROS 2 execution -> cabinet control.
+// Render: dot -Tpng -Gdpi=220 fig_pipeline.dot -o ../fig_pipeline.png
+digraph pipeline {
+  graph [rankdir=TB, fontname="Noto Sans", fontsize=13, nodesep=0.25, ranksep=0.32,
+         newrank=true, compound=true, pad=0.15, bgcolor="white"];
+  node  [shape=box, style="rounded,filled", fontname="Noto Sans", fontsize=12,
+         margin="0.14,0.07", penwidth=1.4];
+  edge  [color="#444444", penwidth=1.3, arrowsize=0.75, fontname="Noto Sans", fontsize=11];
+
+  // ---------------------------------------------------------------- inputs
+  cad  [label=<<b>Part CAD</b><br/>one mesh per part<br/><i>the only per-assembly input</i>>,
+        fillcolor="#F4F4F4", color="#888888"];
+  cell [label=<<b>Cell description</b><br/>arm · PDZ gripper · table<br/><i>configured once</i>>,
+        fillcolor="#F4F4F4", color="#888888"];
+
+  // ---------------------------------------------------------------- offline
+  subgraph cluster_offline {
+    label=<<b>A · OFFLINE PLANNING</b> — Fabrica-pdz (conda), minutes>;
+    labeljust=l; labelloc=b; style="rounded,filled"; fillcolor="#EEF3FB"; color="#2F5D9E"; penwidth=1.6;
+    fontcolor="#1F3A5F";
+    node [fillcolor="white", color="#2F5D9E"];
+    s1 [label=<<b>1 Precedence</b><br/>which part must<br/>go in before which>];
+    s2 [label=<<b>2 Grasps + IK</b><br/>reachable grasps<br/>per part and arm>];
+    s3 [label=<<b>3 Sequence</b><br/>order and roles:<br/>hold arm / move arm>];
+    s4 [label=<<b>4 Optimisation</b><br/>fewer re-grasps<br/>and arm switches>];
+    s5 [label=<<b>5 Fixture</b><br/>holder carved around<br/>the parts' pickup poses>];
+    s6 [label=<<b>6 Motion planning</b><br/>collision-free paths,<br/>dense re-validation>];
+    {rank=same; s1; s2; s3;}
+    {rank=same; s4; s5; s6;}
+    s1 -> s2 -> s3;
+    s3 -> s4 [constraint=true];
+    s4 -> s5 -> s6;
+  }
+
+  // ---------------------------------------------------------------- handoff
+  plan [shape=box, style="filled", fillcolor="#FFF6E0", color="#C9932B", penwidth=1.6,
+        label=<<b>B · PLAN DIRECTORY</b> — the only hand-over<br/><font face="Noto Mono">motion.pkl</font>: 43 entries = 22 joint paths (30 fps)<br/>+ 21 gripper commands, one arm moving at a time<br/><font face="Noto Mono">fixture/</font>: print set + <font face="Noto Mono">nominal_world_pose.json</font>>];
+
+  printer [label=<<b>Printed fixture</b><br/>screwed down at<br/>its nominal pose>,
+           fillcolor="#FFF6E0", color="#C9932B"];
+
+  // ---------------------------------------------------------------- online
+  subgraph cluster_online {
+    label=<<b>C · EXECUTION</b> (ROS 2)>;
+    labeljust=r; labelloc=t; style="rounded,filled"; fillcolor="#EDF7F0"; color="#2E7D4F"; penwidth=1.6;
+    fontcolor="#1E5435";
+    node [fillcolor="white", color="#2E7D4F"];
+    exec [label=<<b>fri_cartesian_impedance_</b><br/><b>plan_executor_node</b><br/>walks motion.pkl in order<br/>re-times every path<br/>one 14-joint goal per entry>,
+          penwidth=2.6, fillcolor="#D5EEDC"];
+    jtc  [label=<<b>joint_trajectory_</b><br/><b>controller</b><br/>quintic spline,<br/>sampled at 100 Hz>];
+    hw   [label=<<b>lbr_ros2_control</b><br/><b>+ lbr_fri_ros2</b><br/>2 × SystemInterface<br/>CommandGuard>];
+    grip [label=<<b>servo_gripper</b><br/>/left · /right>];
+    exec -> jtc [label="  FollowJointTrajectory"];
+    jtc -> hw  [label="  position setpoints"];
+    exec -> grip [label=" gripper\n services", style=dashed];
+  }
+
+  // ---------------------------------------------------------------- hardware
+  subgraph cluster_hw {
+    label=<<b>D · COMPLIANT CONTROL</b> — KUKA cabinets>;
+    labeljust=l; labelloc=b; style="rounded,filled"; fillcolor="#F2EFF8"; color="#6B5B95"; penwidth=1.6;
+    fontcolor="#463A66";
+    node [fillcolor="white", color="#6B5B95"];
+    cab [label=<<b>CARTESIAN_IMPEDANCE_CONTROL</b><br/>spring–damper about FK(q<sub>cmd</sub>)<br/>null space resolved in the cabinet<br/><i>absorbs mm-scale insertion errors</i>>];
+    arms [label=<<b>2 × LBR iiwa 7</b><br/>left = hold · right = move>];
+    cab -> arms [label="  joint torques"];
+  }
+
+  // ---------------------------------------------------------------- cross edges
+  cad  -> s1;
+  cell -> s2 [style=dotted];
+  s6   -> plan [label="  writes", lhead=""];
+  s5   -> plan [style=invis];
+  plan -> exec [label="  read once at start"];
+  plan -> printer [label="  print", style=dashed];
+  printer -> arms [label="  pose must match\n  the plan; it is\n  not measured", style=dotted, color="#C9932B", fontcolor="#8A6418"];
+  hw   -> cab  [label="  FRI UDP, 10 ms\n  30200 / 30201"];
+  cab  -> hw   [label="  measured q,\n  ext. torque", style=dotted, constraint=false];
+  {rank=same; cad; cell;}
+  {rank=same; plan; printer;}
+}

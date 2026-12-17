@@ -1,0 +1,58 @@
+// Run-time control chain for one plan entry, from the planned path to the joint torques.
+// Render: dot -Tpng -Gdpi=220 fig_control.dot -o ../fig_control.png
+digraph control {
+  graph [rankdir=TB, fontname="Noto Sans", fontsize=12, nodesep=0.3, ranksep=0.28,
+         newrank=true, pad=0.15, bgcolor="white"];
+  node  [shape=box, style="rounded,filled", fontname="Noto Sans", fontsize=12,
+         margin="0.14,0.06", penwidth=1.4, fillcolor="white", width=3.2];
+  edge  [color="#444444", penwidth=1.4, arrowsize=0.75, fontname="Noto Sans", fontsize=11];
+
+  // rate column
+  node [shape=plaintext, style="", width=0, margin="0.02,0.02", fontsize=11, fontcolor="#555555"];
+  r1 [label=<<b>offline</b><br/>30 fps>];
+  r2 [label=<<b>per entry</b><br/>before send>];
+  r3 [label=<<b>per entry</b><br/>blocking>];
+  r4 [label=<<b>100 Hz</b>>];
+  r5 [label=<<b>100 Hz</b>>];
+  r6 [label=<<b>10 ms</b><br/>UDP>];
+  r7 [label=<<b>inside</b><br/>the cabinet>];
+
+  node [shape=box, style="rounded,filled", fontsize=12, fontcolor="black", margin="0.1,0.05", width=3.2];
+  n1 [group=main, fillcolor="#FFF6E0", color="#C9932B",
+      label=<<b>Planned joint path</b> (motion.pkl entry)<br/>7 joints of the moving arm,<br/>nominally 1/30 s apart>];
+  n2 [group=main, fillcolor="#D5EEDC", color="#1E5435", penwidth=2.6,
+      label=<<b>Executor re-timing</b><br/>stretch so |q̇| ≤ 30 % of v<sub>max</sub><br/>quintic peak q̈ ≤ 7.5 rad/s²<br/>then × --time-scale<br/>start on the last commanded setpoint>];
+  n3 [group=main, fillcolor="#EDF7F0", color="#2E7D4F",
+      label=<<b>FollowJointTrajectory goal</b><br/>all 14 joints, idle arm held still<br/>abort if |q<sub>cmd</sub> − q| &gt; 10° on any joint>];
+  n4 [group=main, fillcolor="#EEF3FB", color="#2F5D9E",
+      label=<<b>joint_trajectory_controller</b><br/>samples the quintic spline → q<sub>cmd</sub>>];
+  n5 [group=main, fillcolor="#EEF3FB", color="#2F5D9E",
+      label=<<b>lbr_ros2_control</b><br/>smooth q<sub>cmd</sub> (τ = 0.04 s)<br/>CommandGuard limits>];
+  n6 [group=main, fillcolor="#EEF3FB", color="#2F5D9E",
+      label=<<b>FRI</b>, POSITION command mode<br/>joint setpoint to the cabinet>];
+  n7 [group=main, fillcolor="#F2EFF8", color="#6B5B95", penwidth=2.2,
+      label=<<b>CARTESIAN_IMPEDANCE_CONTROL</b><br/>x<sub>cmd</sub> = FK(q<sub>cmd</sub>)<br/>τ = Jᵀ[K(x<sub>cmd</sub> − x) − Dẋ]<br/>+ null space + gravity<br/><i>K, D chosen on the smartPad, per arm</i>>];
+  n8 [group=main, fillcolor="#F4F4F4", color="#888888",
+      label=<<b>Arm, gripper and part</b><br/>contact deflects the spring,<br/>not the plan>];
+
+  n1 -> n2 -> n3 -> n4 -> n5 -> n6 -> n7 -> n8;
+
+  // feedback
+  fb [fillcolor="#FDF1EC", color="#B5583A", width=2.2,
+      label=<<b>--yield</b> (optional)<br/>insertion phases, 100 Hz<br/>Δx = (|F| − F<sub>0</sub>) / K<sub>y</sub><br/>≤ 10 mm per axis<br/>damped IK → q<sub>cmd</sub>>];
+  est [fillcolor="#FDF1EC", color="#B5583A", width=2.2,
+       label=<<b>estimated F/T</b><br/>from external torque<br/>model-based>];
+  n6 -> est [label=" q, τ_ext", style=dashed, color="#B5583A", fontcolor="#7A3520"];
+  est -> fb [style=dashed, color="#B5583A"];
+  fb -> n4 [label=" joint_trajectory\n topic", style=dashed, color="#B5583A", fontcolor="#7A3520", constraint=false];
+
+  {rank=same; r1; n1;}
+  {rank=same; r2; n2;}
+  {rank=same; r3; n3;}
+  {rank=same; r4; n4; fb;}
+  {rank=same; r5; n5;}
+  {rank=same; r6; n6; est;}
+  {rank=same; r7; n7;}
+  r1 -> r2 -> r3 -> r4 -> r5 -> r6 -> r7 [style=invis];
+  r1 -> n1 [style=invis];
+}

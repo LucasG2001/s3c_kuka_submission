@@ -12,3 +12,5 @@ Submission documents for the KUKA dual-arm cell: two KUKA LBR iiwa 7 arms over F
 | [`DEPENDENCY_SCHEMATIC.md`](DEPENDENCY_SCHEMATIC.md) | Dependency graph and the role of every package and repo |
 | [`ARCHIVE_GAPS.md`](ARCHIVE_GAPS.md) | What remains to be pushed or cleaned up before the code archive is complete |
 | [`force data/`](force%20data/FORCE_DATA.md) | Noise profile of the FRI-estimated force/torque recorded in the rig rosbags (plots, tables, scripts) |
+
+`TUTORIAL_OPEN_LOOP_editable.docx` is the master and is edited in Word. After editing it, run `python3 docx_to_md.py` to regenerate `PROJECT_OVERVIEW.md`, `TUTORIAL_OPEN_LOOP.md` and `COMMISSIONING.md` from it. The diagrams are Graphviz sources in `figures/src/` (`dot -Tpng -Gdpi=220 figures/src/<name>.dot -o figures/<name>.png`).

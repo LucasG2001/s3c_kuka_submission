@@ -1,0 +1,59 @@
+// ROS 2 nodes running during the open-loop demo, centred on the plan executor.
+// Render: dot -Tpng -Gdpi=220 fig_nodes.dot -o ../fig_nodes.png
+digraph nodes {
+  graph [rankdir=TB, fontname="Noto Sans", fontsize=12, nodesep=0.35, ranksep=0.42,
+         newrank=true, pad=0.15, bgcolor="white", splines=true];
+  node  [shape=box, style="rounded,filled", fontname="Noto Sans", fontsize=12,
+         margin="0.12,0.06", penwidth=1.4, fillcolor="white"];
+  edge  [color="#444444", penwidth=1.3, arrowsize=0.75, fontname="Noto Sans", fontsize=12];
+
+  files [shape=note, style="filled", fillcolor="#FFF6E0", color="#C9932B",
+         label=<<b>read at start</b><br/>motion.pkl<br/>3 config YAMLs>];
+
+  grip [fillcolor="#FDF1EC", color="#B5583A",
+        label=<<font point-size="10" color="#7A3520">TERMINAL 2</font><br/><b>/left/gripper_controller</b><br/><b>/right/gripper_controller</b>>];
+
+  exec [fillcolor="#D5EEDC", color="#1E5435", penwidth=3,
+        label=<<font point-size="10" color="#1E5435">TERMINAL 3</font><br/><b>fri_cartesian_impedance_</b><br/><b>plan_executor_node</b>>];
+
+  rsp  [fillcolor="#EEF3FB", color="#2F5D9E",
+        label=<<font point-size="10" color="#1F3A5F">TERMINAL 1</font><br/><b>robot_state_</b><br/><b>publisher</b>>];
+
+  servos [shape=box, style="filled", fillcolor="#F4F4F4", color="#888888",
+          label=<<b>2 × servo</b><br/>USB serial>];
+
+  subgraph cluster_cm {
+    label=<<font point-size="10" color="#1F3A5F">TERMINAL 1</font><br/><b>controller_manager</b> · 100 Hz>;
+    labeljust=c; labelloc=b;
+    style="rounded,filled"; fillcolor="#EEF3FB"; color="#2F5D9E"; penwidth=1.6; fontcolor="#1F3A5F";
+    node [color="#2F5D9E"];
+    jtc [label=<<b>joint_trajectory_</b><br/><b>controller</b> · 14 joints>, penwidth=2];
+    jsb [label=<<b>joint_state_</b><br/><b>broadcaster</b>>];
+    si1 [label=<<b>lbr_one</b> hardware<br/>port 30200>];
+    si2 [label=<<b>lbr_two</b> hardware<br/>port 30201>];
+    jtc -> si1; jtc -> si2;
+  }
+
+  cab1 [shape=cylinder, style="filled", fillcolor="#F2EFF8", color="#6B5B95",
+        label=<<b>left cabinet</b><br/>192.170.10.2>];
+  cab2 [shape=cylinder, style="filled", fillcolor="#F2EFF8", color="#6B5B95",
+        label=<<b>right cabinet</b><br/>192.170.20.2>];
+
+  // ---------------------------------------------------------------- layout skeleton
+  {rank=same; grip; exec;}
+  {rank=same; servos; jtc; jsb; rsp;}
+  files -> exec [color="#C9932B"];
+
+  // ---------------------------------------------------------------- interfaces
+  exec -> grip [label=<① ②>, minlen=2];
+  grip -> exec [label=<③>, style=dashed, constraint=false];
+  grip -> servos;
+  rsp -> exec [label=<⑧>, style=dotted];
+
+  exec -> jtc [label=<<b> ④</b>>, penwidth=2.4];
+  jtc -> exec [label=<⑤ >, style=dashed, constraint=false];
+  jsb -> exec [label=<⑥ ⑦>, style=dashed];
+
+  si1 -> cab1 [label=" FRI, 10 ms", dir=both];
+  si2 -> cab2 [label=" FRI, 10 ms", dir=both];
+}

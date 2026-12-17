@@ -1,7 +1,12 @@
 """Build the Word deliverable from the markdown sources.
 
 Combines the project overview and the operator tutorial into one document, with
-the Mermaid diagrams embedded as pictures (run render_figures.py first).
+the figures under figures/ embedded as pictures (Mermaid blocks, if any, need
+render_figures.py first).
+
+Note: TUTORIAL_OPEN_LOOP_editable.docx is now edited by hand in Word and is the master;
+the markdown sources are regenerated from it with docx_to_md.py. Running this script
+overwrites the hand-edited Word file, so only use it to rebuild from scratch.
 """
 
 import os
@@ -157,7 +162,7 @@ def add_table(rows):
         cells = table.add_row().cells
         for j in range(ncols):
             text = row[j] if j < len(row) else ""
-            text = strip_md_links(text)
+            text = strip_md_links(text).replace("<br>", "\n")
             para = cells[j].paragraphs[0]
             add_runs_with_formatting(para, text)
             if i == 0:
@@ -204,6 +209,21 @@ def convert(lines, fig_stem):
 
     if line.strip() == "---":
         i += 1
+        continue
+
+    # ![alt](figures/x.png), optionally followed by an italic "*Figure N: ...*" caption line
+    # (the form docx_to_md.py writes).
+    m_img = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$", line)
+    if m_img:
+        add_figure(os.path.join(HERE, m_img.group(2)))
+        i += 1
+        j = i
+        while j < n and not lines[j].strip():
+            j += 1
+        m_cap = re.match(r"^\*(Figure \d+:.*)\*\s*$", lines[j].strip()) if j < n else None
+        if m_cap:
+            add_runs_with_formatting(doc.add_paragraph(style="Caption"), m_cap.group(1))
+            i = j + 1
         continue
 
     if line.startswith("```"):

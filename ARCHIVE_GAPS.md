@@ -16,14 +16,20 @@ State checked on 2026-12-14. Re-check with `git status` / `git log @{u}..HEAD` b
 - **Action:** run `git init` and add a `.gitignore` (scan captures, `__pycache__`). Create a GitHub repo and push.
   Pin the Python deps (rclpy, cv2, numpy, scipy, yaml, moveit_msgs) in `requirements.txt`.
 
-## 2. Fabrica-pdz branch `kuka-learning-port` was never pushed, and the plan logs are git-ignored
-- Remote `JulienCasalini/Fabrica-pdz` only has `main` and `dual-arm-kuka`. The local HEAD is `e38d4f1 demo`.
+## 2. ~~Fabrica-pdz branch `kuka-learning-port` was never pushed, and the plan logs are git-ignored~~ (closed)
+- (Was:) remote `JulienCasalini/Fabrica-pdz` only had `main` and `dual-arm-kuka`; `dual-arm-kuka` was also fast-forwarded to `a43d666` (ArUco fixture commits) on 2026-12-17.
 - `.gitignore` excludes `logs/*` except `logs/kuka_pdz8_table111x115/`. That leaves
   `logs/kuka_pdz8_cm_aruco/plumbers_block_new_3/` (~142 MB: `motion.pkl`, `traj.npy`,
   `commands.pkl`, `fixture/` incl. `approved_pickup_candidates_*.json`) out of git.
-- **Action:** run `git push -u origin kuka-learning-port`. Add a `!logs/kuka_pdz8_cm_aruco/plumbers_block_new_3/**`
-  exception and use Git LFS for `*.pkl`/`*.npy`, or attach the folder as a GitHub release asset.
-  Also archive the conda env (`environment-kuka-pdz8.yml`, bundled `ompl-2.0.1-*.whl`).
+- **Done (2026-12-17):** Fabrica-pdz commit `54d6e7a` on `kuka-learning-port` whitelists the
+  plan directory in `.gitignore` and tracks `motion.pkl`, `commands.pkl`, `grasps.pkl`, the planning
+  graphs, `stats.json`/`validation.json`, the fixture print set with `markers.json`, `pickup.json`
+  and `nominal_world_pose.json`, and the two press-down patch scripts (5.5 MB, no LFS needed).
+  `traj.npy`, backups, scan captures and `fixture.zip` stay ignored.
+- **Done (2026-12-17):** `kuka-learning-port` pushed to `JulienCasalini/Fabrica-pdz` (head `54d6e7a`).
+  Note: on the rig PC the plain `github.com` SSH key is MatteoR1103's, which has no access to this repo;
+  push with `git push git@github.com-LucasG2001:JulienCasalini/Fabrica-pdz.git kuka-learning-port`.
+- **Action:** also archive the conda env (`environment-kuka-pdz8.yml`, bundled `ompl-2.0.1-*.whl`).
 
 ## 3. `lbr_dual_arm` (`LucasG2001/lbr_dual_arm_pdz`) has ~25 uncommitted changes
 - These include the executor sources (`plan_executor_node.py`,
